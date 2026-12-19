@@ -1,0 +1,15 @@
+# Secrets and local environment
+.env
+
+# ADK local session/artifact storage
+.adk/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# OS files
+.DS_Store
