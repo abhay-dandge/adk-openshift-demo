@@ -48,22 +48,29 @@ adk-openshift-demo/
 
 ## Prerequisites
 
-- Access to an **OpenShift** cluster with the **Developer** perspective enabled
-- A **Gemini API key** from [Google AI Studio](https://aistudio.google.com/apikey) *(you will store this in an OpenShift Secret — never in Git)*
+- Access to an **OpenShift** cluster (Web Console and/or the `oc` CLI)
+- A **Gemini API key** from [Google AI Studio](https://aistudio.google.com/apikey) *(stored in an OpenShift Secret — never in Git)*
 - This repository URL:
   ```text
   https://github.com/abhay-dandge/adk-openshift-demo.git
   ```
 
+## Quick Jump
+
+- [Option A: OpenShift Developer Console](#option-a-openshift-developer-console)
+- [Option B: OpenShift CLI (`oc`)](#option-b-openshift-cli-oc)
+- [Test the Deployed Agent](#test-the-deployed-agent)
+- [Troubleshooting](#troubleshooting)
+
 ---
 
-## Step-by-Step OpenShift Deployment
+## Option A: OpenShift Developer Console
 
-### Step 1: Import from Git & Select Python 3.12 S2I
+### 1. Import from Git & Select Python 3.12 S2I
 
 1. Log in to the **OpenShift Web Console**.
 2. Switch to the **Developer** perspective using the top-left dropdown.
-3. Choose an existing **Project** (or click **Project → Create Project** and give it a name such as `adk-demo`).
+3. Choose an existing **Project** (or click **Project → Create Project**, e.g., `adk-demo`).
 4. Click **+Add** in the left navigation menu.
 5. Under **Git Repository**, click **Import from Git**.
 6. Paste the repository URL into **Git Repo URL**:
@@ -80,107 +87,166 @@ adk-openshift-demo/
 12. Under **Advanced options → Build configuration** *(optional check)*:
     - Confirm Git source pulls branch `main`.
     - OpenShift's Python 3.12 S2I builder automatically installs `requirements.txt` and runs `app.sh` on startup.
-13. Under **Advanced options → Route**, **leave Create a route checked** *(or create it manually in Step 3)*.
+13. Under **Advanced options → Route**, **leave Create a route checked** *(or create it manually in step 3)*.
 14. Click **Create**.
 
-### What Happens During the Build
-- OpenShift creates a **BuildConfig**, **ImageStream**, **Deployment**, **Service** (port `8080`), and **Route** automatically.
-- To watch progress, stay in **Topology**, click **`devops-assistant`**, open the **Resources** tab, and click **View logs** next to the running **Build**.
-- You will see `pip install -r requirements.txt` install `google-adk`, push the new image to OpenShift's internal registry, and start the pod.
-- Wait until the outer circle around **`devops-assistant`** in **Topology** turns **dark blue** (*Running*).
+OpenShift automatically creates a **BuildConfig**, **ImageStream**, **Deployment**, **Service** (port `8080`), and **Route**. Wait until the outer circle around **`devops-assistant`** in **Topology** turns **dark blue** (*Running*).
 
-> **Note on Non-Root Security:** OpenShift automatically runs the container with a random non-root UID in group `0`. Because `app.sh` listens on non-privileged port **`8080`** and ADK falls back to in-memory storage if the directory is not writable, the pod starts cleanly under OpenShift's default restricted SCC.
+> **Note on Non-Root Security:** OpenShift runs containers with a random non-root UID in group `0`. Because `app.sh` listens on non-privileged port **`8080`** and ADK falls back to in-memory storage if the directory is not writable, the pod starts cleanly under OpenShift's default restricted SCC.
 
----
-
-### Step 2: Add `GOOGLE_API_KEY` Using an OpenShift Secret
-
-Never commit your API key to GitHub. Inject it into the running pod through an OpenShift Secret:
+### 2. Add `GOOGLE_API_KEY` Using an OpenShift Secret
 
 1. In the **Developer** perspective, click **Secrets** in the left sidebar.
 2. Click **Create** (top-right) → **Key/value secret**.
-3. Enter the exact fields:
+3. Enter:
    - **Secret name:** `gemini-api-secret`
    - **Key:** `GOOGLE_API_KEY`
    - **Value:** paste your Gemini API key
 4. Click **Create**.
 5. Attach the Secret to the Deployment:
-   - Click **Topology** in the left sidebar.
-   - Click the **`devops-assistant`** node.
-   - Click the **Actions** dropdown (top-right of the side panel) → **Edit Deployment**.
-   - Click the **Environment** tab.
-   - Scroll to **Environment from (ConfigMap or Secret)** and click **Add from ConfigMap or Secret**.
-   - Leave the **prefix** blank.
-   - Under **ConfigMap or Secret**, select **`gemini-api-secret`**.
+   - Click **Topology** → click **`devops-assistant`**.
+   - Click **Actions → Edit Deployment**.
+   - Open the **Environment** tab.
+   - Under **Environment from (ConfigMap or Secret)**, click **Add from ConfigMap or Secret**.
+   - Leave the **prefix** blank and select **`gemini-api-secret`**.
    - Click **Save**.
-6. Return to **Topology**. OpenShift automatically performs a rolling restart so the new pod starts with `GOOGLE_API_KEY` loaded as an environment variable.
-7. Wait until the new pod ring turns **dark blue** (*Running*).
+6. Wait in **Topology** for the rolling restart to complete (pod ring turns **dark blue**).
 
-> **Verify the Secret is Attached:** Click **`devops-assistant`** → **Resources** tab → click the running **Pod** → **Logs**. You should see `Uvicorn running on http://0.0.0.0:8080` and no permission errors.
+### 3. Open or Create the OpenShift Route
 
----
+If OpenShift already created a Route in step 1, find it under **Topology → `devops-assistant` → Resources → Routes** (or click the small **↗** arrow on the circle).
 
-### Step 3: Open or Create the OpenShift Route
+To create it manually:
 
-If OpenShift already created a Route during Step 1, find it under **Topology → `devops-assistant` → Resources → Routes** (or click the small **↗** arrow on the top-right corner of the circle in Topology).
-
-If you need to create it manually:
-
-1. Go to **Topology** and click **`devops-assistant`**.
+1. Go to **Topology** → click **`devops-assistant`**.
 2. Open the **Resources** tab → next to **Routes**, click **Create Route**.
 3. Configure:
    - **Name:** `devops-assistant`
    - **Service:** `devops-assistant`
    - **Target Port:** `8080 -> 8080 (TCP)`
-   - **Security:** check **Secure route**
-     - **TLS Termination:** `Edge`
-     - **Insecure Traffic:** `Redirect`
-4. Click **Create**.
+   - **Security:** check **Secure route** (`TLS Termination: Edge`, `Insecure Traffic: Redirect`)
+4. Click **Create** and copy the generated HTTPS **Location** URL.
 
-Copy the generated HTTPS **Location** URL (format: `https://devops-assistant-<project>.apps.<cluster>/`).
+### 4. Check Build & Pod Logs
+
+- **Build logs:** **Topology → `devops-assistant` → Resources → Builds → View logs**
+- **Pod logs:** **Topology → `devops-assistant` → Resources → Pods → click pod name → Logs**
+- **Pod events:** **Topology → `devops-assistant` → Resources → Pods → click pod name → Events**
+
+### 5. Redeploy After Updating Source Code
+
+1. Edit `devops_agent/agent.py`, commit, and push to `main` on GitHub.
+2. In **Topology → `devops-assistant` → Resources → Builds**, click **Start build**.
+3. Wait for the new pod to turn **dark blue**, then refresh the Route URL.
+
+> **Optional Automation:** Copy the **GitHub Webhook URL** from the **BuildConfig → Details** tab and add it under GitHub **Settings → Webhooks** to trigger builds automatically on every `git push`.
 
 ---
 
-### Step 4: Test the Deployed Agent
+## Option B: OpenShift CLI (`oc`)
 
-1. Open the Route **Location** URL in your browser.
+Do the exact same deployment from your terminal using `oc`.
+
+### 1. Log In and Create a Project
+
+In the OpenShift Web Console, click your username (top-right) → **Copy login command** → **Display Token**, and run it in your terminal:
+
+```bash
+oc login --token=<YOUR_TOKEN> --server=<YOUR_OPENSHIFT_API_URL>
+oc new-project adk-demo
+```
+
+### 2. Build & Deploy with Python 3.12 S2I
+
+```bash
+# Check available Python 3.12 builder tags (optional)
+oc get is python -n openshift
+
+# Create BuildConfig, ImageStream, Deployment, and Service from GitHub (no Dockerfile)
+oc new-app python:3.12-ubi9~https://github.com/abhay-dandge/adk-openshift-demo.git \
+  --name=devops-assistant
+
+# Stream the S2I build logs (pip install google-adk + push image)
+oc logs -f buildconfig/devops-assistant
+```
+
+> If your cluster does not have `python:3.12-ubi9`, substitute `python:3.12` (or `registry.access.redhat.com/ubi9/python-312`).
+
+### 3. Create the Secret & Attach `GOOGLE_API_KEY`
+
+```bash
+# Store the API key in an OpenShift Secret (never in Git)
+oc create secret generic gemini-api-secret \
+  --from-literal=GOOGLE_API_KEY="YOUR_GEMINI_API_KEY"
+
+# Inject the Secret as environment variables into the Deployment
+oc set env deployment/devops-assistant --from=secret/gemini-api-secret
+
+# Wait for the new pod rollout to finish
+oc rollout status deployment/devops-assistant
+```
+
+*(If your builder image did not auto-detect `app.sh`, also run:)*
+
+```bash
+oc set env deployment/devops-assistant APP_SCRIPT=app.sh
+```
+
+### 4. Create a Secure HTTPS Route
+
+```bash
+oc create route edge devops-assistant \
+  --service=devops-assistant \
+  --port=8080 \
+  --insecure-policy=Redirect
+
+# Print the public Route URL
+oc get route devops-assistant -o jsonpath='https://{.spec.host}{"\n"}'
+```
+
+### 5. Inspect Status, Logs & Events
+
+```bash
+# Check pod status
+oc get pods
+
+# Follow application logs (confirm "Uvicorn running on http://0.0.0.0:8080")
+oc logs -f deployment/devops-assistant
+
+# Inspect recent events if something fails to start
+oc get events --sort-by='.lastTimestamp'
+
+# Verify resources created
+oc get all,secret -l app=devops-assistant
+```
+
+### 6. Redeploy After Updating Source Code
+
+After pushing changes to `main` on GitHub:
+
+```bash
+oc start-build devops-assistant --follow
+oc rollout status deployment/devops-assistant
+```
+
+### 7. Clean Up After the Demo
+
+```bash
+oc delete project adk-demo
+```
+
+---
+
+## Test the Deployed Agent
+
+1. Open the Route URL (`https://devops-assistant-<project>.apps.<cluster>/`) in your browser.
 2. The default **Google ADK Web UI** loads.
 3. In the top-left agent selector dropdown, choose **`devops_agent`**.
 4. Send a test prompt:
    - *"What is a Pod in Kubernetes?"*
    - *"Explain the difference between a Deployment and a Route in OpenShift."*
    - *"Give me 3 basic Linux commands to inspect disk usage."*
-5. Confirm you receive a formatted response from **DevOps Assistant**.
-
----
-
-### Step 5: Check Build & Pod Logs (Useful During Live Demo)
-
-- **Build logs** *(shows S2I cloning GitHub & installing `google-adk`)*:
-  **Topology → `devops-assistant` → Resources → Builds → View logs**
-- **Pod logs** *(shows `adk web` starting on `0.0.0.0:8080` and incoming HTTP requests)*:
-  **Topology → `devops-assistant` → Resources → Pods → click pod name → Logs**
-- **Pod events** *(useful if a pod is stuck in Pending/CrashLoopBackOff)*:
-  **Topology → `devops-assistant` → Resources → Pods → click pod name → Events**
-
----
-
-### Step 6: Redeploy After Updating Source Code
-
-1. Edit `devops_agent/agent.py` (for example, update the `instruction` text).
-2. Commit and push the change to the `main` branch on GitHub:
-   ```bash
-   git add devops_agent/agent.py
-   git commit -m "Update DevOps Assistant instructions"
-   git push
-   ```
-3. In the OpenShift **Developer** perspective:
-   - Go to **Topology** → click **`devops-assistant`**.
-   - In the **Resources** tab under **Builds**, click **Start build**.
-4. Wait for the build to complete and the new pod to turn **dark blue**.
-5. Refresh the Route URL in your browser to see the updated agent.
-
-> **Optional Automation:** To rebuild automatically on every `git push`, open the **BuildConfig → Details** tab, copy the **GitHub Webhook URL**, and add it in GitHub under **Settings → Webhooks**.
+5. Confirm you receive a response from **DevOps Assistant**.
 
 ---
 
@@ -188,8 +254,8 @@ Copy the generated HTTPS **Location** URL (format: `https://devops-assistant-<pr
 
 | Symptom | Likely Cause | Fix |
 | --- | --- | --- |
-| Build succeeds but pod exits immediately | Builder image did not auto-detect `app.sh` | Open **Deployment → Environment** and add `APP_SCRIPT` = `app.sh`, then **Save** |
-| ADK Web UI loads but replies fail with auth/API error | `GOOGLE_API_KEY` Secret not attached or wrong key name | Confirm `gemini-api-secret` has exact key `GOOGLE_API_KEY` and is added under **Environment from** in the Deployment |
-| Route shows `Application is not available` | Pod still starting, failed, or wrong port | Wait for pod ring to turn **dark blue**, inspect **Pod → Logs**, and verify Route **Target Port** is `8080` |
+| Build succeeds but pod exits immediately | Builder image did not auto-detect `app.sh` | Set `APP_SCRIPT=app.sh` (Console: **Deployment → Environment**, CLI: `oc set env deployment/devops-assistant APP_SCRIPT=app.sh`) |
+| ADK Web UI loads but replies fail with auth/API error | `GOOGLE_API_KEY` Secret not attached or wrong key name | Confirm `gemini-api-secret` has exact key `GOOGLE_API_KEY` and is linked to `deployment/devops-assistant` |
+| Route shows `Application is not available` | Pod still starting, failed, or wrong port | Check pod status/logs (`oc get pods`, `oc logs -f deployment/devops-assistant`) and verify Route port is `8080` |
 | `devops_agent` missing from UI dropdown | Wrong Git branch or nested folder | Confirm BuildConfig pulls `main` and `devops_agent/`, `app.sh`, `requirements.txt` are at the repo root |
-| Changes pushed to GitHub don't appear | New S2I build hasn't been triggered | Click **Start build** under **Topology → `devops-assistant` → Resources → Builds** |
+| Changes pushed to GitHub don't appear | New S2I build hasn't been triggered | Console: **Builds → Start build**, CLI: `oc start-build devops-assistant --follow` |
